@@ -1,0 +1,678 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>1-10 心理戰比大小 | 雙人連線 PK</title>
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --card-bg: #f8fafc;
+      --card-text: #0f172a;
+      --accent: #38bdf8;
+      --win: #22c55e;
+      --lose: #ef4444;
+      --draw: #f59e0b;
+      --muted: #94a3b8;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+    body {
+      background: var(--bg);
+      color: #f1f5f9;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 16px;
+    }
+    .container { width: 100%; max-width: 720px; display: flex; flex-direction: column; gap: 14px; }
+    
+    /* 頂部標題與規則 */
+    header {
+      background: var(--panel);
+      padding: 14px 18px;
+      border-radius: 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    h1 { font-size: 1.2rem; color: var(--accent); }
+    .rule-badge {
+      font-size: 0.82rem;
+      background: rgba(56, 189, 248, 0.15);
+      color: #bae6fd;
+      padding: 4px 10px;
+      border-radius: 999px;
+    }
+
+    /* 連線大廳區塊 */
+    #lobby {
+      background: var(--panel);
+      padding: 24px;
+      border-radius: 12px;
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .lobby-box {
+      background: rgba(15, 23, 42, 0.6);
+      padding: 16px;
+      border-radius: 10px;
+      border: 1px solid #334155;
+    }
+    .btn {
+      background: var(--accent);
+      color: #0f172a;
+      border: none;
+      padding: 10px 18px;
+      border-radius: 8px;
+      font-weight: 700;
+      cursor: pointer;
+      font-size: 0.95rem;
+      transition: transform 0.1s, opacity 0.2s;
+    }
+    .btn:hover { opacity: 0.9; }
+    .btn:active { transform: scale(0.97); }
+    .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    .btn-secondary { background: #334155; color: #f1f5f9; }
+    input[type="text"] {
+      background: #0f172a;
+      border: 1px solid #475569;
+      color: white;
+      padding: 10px 12px;
+      border-radius: 8px;
+      font-size: 0.95rem;
+      width: 200px;
+      text-align: center;
+    }
+
+    /* 遊戲主畫面 */
+    #game-board { display: none; flex-direction: column; gap: 14px; }
+    
+    .scoreboard {
+      background: var(--panel);
+      padding: 12px 20px;
+      border-radius: 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-weight: bold;
+    }
+    .score-num { font-size: 1.5rem; color: var(--accent); margin: 0 8px; }
+
+    .zone {
+      background: var(--panel);
+      padding: 14px;
+      border-radius: 12px;
+    }
+    .zone-title {
+      font-size: 0.85rem;
+      color: var(--muted);
+      margin-bottom: 8px;
+      display: flex;
+      justify-content: space-between;
+    }
+
+    /* 已攤開的棄牌區 */
+    .discard-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      min-height: 36px;
+      align-items: center;
+    }
+    .mini-card {
+      width: 30px;
+      height: 38px;
+      background: #334155;
+      color: #cbd5e1;
+      border-radius: 5px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 700;
+      font-size: 0.9rem;
+      border: 1px solid #475569;
+    }
+    .empty-hint { font-size: 0.8rem; color: #64748b; }
+
+    /* 中央決鬥區 */
+    .arena {
+      background: linear-gradient(145deg, #1e293b, #0f172a);
+      border: 1px solid #334155;
+      border-radius: 14px;
+      padding: 20px;
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 14px;
+    }
+    .duel-cards {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 28px;
+    }
+    .duel-slot { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+    .big-card {
+      width: 84px;
+      height: 116px;
+      border-radius: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 2.2rem;
+      font-weight: 800;
+      box-shadow: 0 8px 20px rgba(0,0,0,0.4);
+      transition: all 0.3s ease;
+    }
+    .card-empty {
+      background: rgba(15, 23, 42, 0.5);
+      border: 2px dashed #475569;
+      color: #475569;
+      font-size: 1rem;
+    }
+    .card-back {
+      background: repeating-linear-gradient(45deg, #0284c7, #0284c7 10px, #0369a1 10px, #0369a1 20px);
+      border: 3px solid #bae6fd;
+      color: white;
+      font-size: 1.4rem;
+    }
+    .card-front {
+      background: var(--card-bg);
+      color: var(--card-text);
+      border: 3px solid var(--accent);
+    }
+    .vs-text { font-weight: 900; color: var(--muted); font-size: 1.2rem; }
+    .status-banner {
+      font-size: 1.05rem;
+      font-weight: 700;
+      min-height: 28px;
+      color: #e2e8f0;
+    }
+
+    /* 我方手牌區 */
+    .hand-grid {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 10px;
+      margin-top: 8px;
+    }
+    .hand-card {
+      aspect-ratio: 3 / 4;
+      background: var(--card-bg);
+      color: var(--card-text);
+      border: none;
+      border-radius: 10px;
+      font-size: 1.5rem;
+      font-weight: 800;
+      cursor: pointer;
+      box-shadow: 0 4px 10px rgba(0,0,0,0.3);
+      transition: transform 0.15s, background 0.2s;
+    }
+    .hand-card:hover:not(:disabled) {
+      transform: translateY(-6px);
+      background: #e0f2fe;
+      outline: 3px solid var(--accent);
+    }
+    .hand-card:disabled {
+      background: #1e293b;
+      color: #475569;
+      border: 1px solid #334155;
+      box-shadow: none;
+      cursor: not-allowed;
+      transform: none;
+    }
+    .hand-card.selected {
+      background: var(--accent);
+      color: #0f172a;
+      transform: translateY(-6px);
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>🃏 1-10 逆轉比大小</h1>
+      <span class="rule-badge">差值 ≤ 2 小牌贏 ｜ 差值 > 2 大牌贏 ｜ 五戰三勝</span>
+    </header>
+
+    <!-- 連線大廳 -->
+    <div id="lobby">
+      <div class="lobby-box">
+        <p style="margin-bottom: 10px; color: #cbd5e1;">步驟 1：產生你的房間並傳送邀請連結給朋友</p>
+        <div id="room-info" style="font-size: 0.9rem; color: var(--accent); margin-bottom: 10px;">正在連線至 PeerJS 伺服器...</div>
+        <button id="copy-link-btn" class="btn" disabled>複製邀請網址</button>
+      </div>
+
+      <div class="lobby-box">
+        <p style="margin-bottom: 10px; color: #cbd5e1;">或輸入朋友的房間 ID 加入對戰</p>
+        <div style="display: flex; gap: 8px; justify-content: center; flex-wrap: wrap;">
+          <input type="text" id="join-id-input" placeholder="貼上房間 ID" />
+          <button id="join-btn" class="btn btn-secondary">加入房間</button>
+        </div>
+      </div>
+      <div id="lobby-status" style="font-size: 0.9rem; color: var(--draw);"></div>
+    </div>
+
+    <!-- 遊戲主畫面 -->
+    <div id="game-board">
+      <div class="scoreboard">
+        <div>我方勝場 <span id="my-score" class="score-num">0</span></div>
+        <div style="font-size: 0.85rem; color: var(--muted);" id="round-label">第 1 回合 (先搶 3 勝)</div>
+        <div>對手勝場 <span id="opp-score" class="score-num">0</span></div>
+      </div>
+
+      <!-- 對手棄牌區 -->
+      <div class="zone">
+        <div class="zone-title">
+          <span>對手已攤開的牌（已使用）</span>
+          <span id="opp-hand-count">剩餘手牌：10 張</span>
+        </div>
+        <div class="discard-row" id="opp-discard">
+          <span class="empty-hint">尚未出牌</span>
+        </div>
+      </div>
+
+      <!-- 中央決鬥區 -->
+      <div class="arena">
+        <div class="status-banner" id="status-text">請從下方選擇一張牌蓋牌出戰！</div>
+        <div class="duel-cards">
+          <div class="duel-slot">
+            <div class="big-card card-empty" id="my-slot">未選牌</div>
+            <span style="font-size: 0.85rem; color: var(--muted);">我方出牌</span>
+          </div>
+          <div class="vs-text">VS</div>
+          <div class="duel-slot">
+            <div class="big-card card-empty" id="opp-slot">思考中</div>
+            <span style="font-size: 0.85rem; color: var(--muted);">對手出牌</span>
+          </div>
+        </div>
+        <button id="rematch-btn" class="btn" style="display: none;">再戰一局</button>
+      </div>
+
+      <!-- 我方棄牌區 -->
+      <div class="zone">
+        <div class="zone-title">
+          <span>我方已攤開的牌（已使用）</span>
+        </div>
+        <div class="discard-row" id="my-discard">
+          <span class="empty-hint">尚未出牌</span>
+        </div>
+      </div>
+
+      <!-- 我方手牌區 -->
+      <div class="zone">
+        <div class="zone-title">
+          <span>我的手牌（點擊出牌，出過即作廢）</span>
+        </div>
+        <div class="hand-grid" id="my-hand"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // 遊戲狀態
+    let peer = null;
+    let conn = null;
+    let myId = '';
+    
+    let state = {
+      round: 1,
+      myScore: 0,
+      oppScore: 0,
+      myUsed: [],
+      oppUsed: [],
+      mySelectedCard: null,
+      oppReady: false,
+      oppRevealedCard: null,
+      resolving: false,
+      gameOver: false,
+      myRematch: false,
+      oppRematch: false
+    };
+
+    // DOM 元素
+    const lobbyEl = document.getElementById('lobby');
+    const gameBoardEl = document.getElementById('game-board');
+    const roomInfoEl = document.getElementById('room-info');
+    const copyLinkBtn = document.getElementById('copy-link-btn');
+    const joinIdInput = document.getElementById('join-id-input');
+    const joinBtn = document.getElementById('join-btn');
+    const lobbyStatusEl = document.getElementById('lobby-status');
+
+    const myScoreEl = document.getElementById('my-score');
+    const oppScoreEl = document.getElementById('opp-score');
+    const roundLabelEl = document.getElementById('round-label');
+    const statusTextEl = document.getElementById('status-text');
+    const mySlotEl = document.getElementById('my-slot');
+    const oppSlotEl = document.getElementById('opp-slot');
+    const myHandEl = document.getElementById('my-hand');
+    const myDiscardEl = document.getElementById('my-discard');
+    const oppDiscardEl = document.getElementById('opp-discard');
+    const oppHandCountEl = document.getElementById('opp-hand-count');
+    const rematchBtn = document.getElementById('rematch-btn');
+
+    // 初始化 PeerJS
+    function initPeer() {
+      // 產生簡短好讀的 6 碼房間 ID
+      const shortId = 'pk-' + Math.random().toString(36).substring(2, 7);
+      peer = new Peer(shortId);
+
+      peer.on('open', (id) => {
+        myId = id;
+        roomInfoEl.innerHTML = `你的房間 ID：<strong>${id}</strong>`;
+        copyLinkBtn.disabled = false;
+
+        // 檢查網址是否帶有 ?room=xxx 參數（自動加入）
+        const urlParams = new URLSearchParams(window.location.search);
+        const targetRoom = urlParams.get('room');
+        if (targetRoom && targetRoom !== myId) {
+          joinIdInput.value = targetRoom;
+          connectToPeer(targetRoom);
+        }
+      });
+
+      // 當別人連進來時（我是房主）
+      peer.on('connection', (connection) => {
+        if (conn) {
+          connection.close(); // 滿員拒絕第三人
+          return;
+        }
+        conn = connection;
+        setupConnectionEvents();
+      });
+
+      peer.on('error', (err) => {
+        lobbyStatusEl.textContent = `連線錯誤：${err.type}（請重新整理網頁再試）`;
+      });
+    }
+
+    // 主動連線到對方房間
+    function connectToPeer(targetId) {
+      if (!targetId) return;
+      lobbyStatusEl.textContent = `正在連線至房間 ${targetId}...`;
+      conn = peer.connect(targetId, { reliable: true });
+      setupConnectionEvents();
+    }
+
+    // 設定連線資料監聽
+    function setupConnectionEvents() {
+      conn.on('open', () => {
+        lobbyEl.style.display = 'none';
+        gameBoardEl.style.display = 'flex';
+        resetGame();
+      });
+
+      conn.on('data', (data) => {
+        if (data.type === 'READY') {
+          state.oppReady = true;
+          updateArenaUI();
+          checkBothReady();
+        } else if (data.type === 'REVEAL') {
+          state.oppRevealedCard = data.card;
+          checkBothRevealed();
+        } else if (data.type === 'REMATCH') {
+          state.oppRematch = true;
+          if (state.myRematch) {
+            resetGame();
+          } else {
+            statusTextEl.textContent = '對手想再戰一局！點擊下方按鈕開始';
+          }
+        }
+      });
+
+      conn.on('close', () => {
+        alert('對手已斷線離開遊戲！');
+        location.href = location.pathname;
+      });
+    }
+
+    // 複製邀請網址按鈕
+    copyLinkBtn.addEventListener('click', () => {
+      const inviteUrl = `${window.location.origin}${window.location.pathname}?room=${myId}`;
+      navigator.clipboard.writeText(inviteUrl).then(() => {
+        copyLinkBtn.textContent = '✅ 已複製網址！傳給朋友吧';
+        setTimeout(() => copyLinkBtn.textContent = '複製邀請網址', 2500);
+      });
+    });
+
+    joinBtn.addEventListener('click', () => {
+      connectToPeer(joinIdInput.value.trim());
+    });
+
+    // 重置整場遊戲
+    function resetGame() {
+      state = {
+        round: 1,
+        myScore: 0,
+        oppScore: 0,
+        myUsed: [],
+        oppUsed: [],
+        mySelectedCard: null,
+        oppReady: false,
+        oppRevealedCard: null,
+        resolving: false,
+        gameOver: false,
+        myRematch: false,
+        oppRematch: false
+      };
+      rematchBtn.style.display = 'none';
+      rematchBtn.disabled = false;
+      rematchBtn.textContent = '再戰一局';
+      statusTextEl.style.color = '#e2e8f0';
+      statusTextEl.textContent = '連線成功！請選擇一張牌蓋牌出戰';
+      renderAll();
+    }
+
+    // 玩家點擊手牌出牌
+    function selectCard(num) {
+      if (state.gameOver || state.resolving || state.mySelectedCard !== null) return;
+      if (state.myUsed.includes(num)) return;
+
+      state.mySelectedCard = num;
+      conn.send({ type: 'READY' });
+      renderAll();
+      checkBothReady();
+    }
+
+    // 檢查雙方是否都已蓋牌
+    function checkBothReady() {
+      if (state.mySelectedCard !== null && state.oppReady && !state.resolving) {
+        state.resolving = true;
+        // 雙方都蓋牌後，才傳送真實數字給對方（防偷看）
+        conn.send({ type: 'REVEAL', card: state.mySelectedCard });
+        checkBothRevealed();
+      }
+    }
+
+    // 檢查是否已收到對手的翻牌數字
+    function checkBothRevealed() {
+      if (state.mySelectedCard !== null && state.oppRevealedCard !== null) {
+        resolveRound(state.mySelectedCard, state.oppRevealedCard);
+      }
+    }
+
+    // 結算本回合勝負
+    function resolveRound(myCard, oppCard) {
+      // 翻開雙方牌面
+      mySlotEl.className = 'big-card card-front';
+      mySlotEl.textContent = myCard;
+      oppSlotEl.className = 'big-card card-front';
+      oppSlotEl.textContent = oppCard;
+
+      const diff = Math.abs(myCard - oppCard);
+      let resultMsg = '';
+
+      if (diff === 0) {
+        resultMsg = `雙方都出 ${myCard}，平手！`;
+        statusTextEl.style.color = 'var(--draw)';
+      } else if (diff <= 2) {
+        // 差值 <= 2，數字較小者獲勝
+        if (myCard < oppCard) {
+          state.myScore++;
+          resultMsg = `差值 ${diff} (≤2) 小牌逆轉！你贏得本回合 🎉`;
+          statusTextEl.style.color = 'var(--win)';
+        } else {
+          state.oppScore++;
+          resultMsg = `差值 ${diff} (≤2) 小牌逆轉！對手贏得本回合 😢`;
+          statusTextEl.style.color = 'var(--lose)';
+        }
+      } else {
+        // 差值 > 2，數字較大者獲勝
+        if (myCard > oppCard) {
+          state.myScore++;
+          resultMsg = `差值 ${diff} (>2) 大牌壓制！你贏得本回合 🎉`;
+          statusTextEl.style.color = 'var(--win)';
+        } else {
+          state.oppScore++;
+          resultMsg = `差值 ${diff} (>2) 大牌壓制！對手贏得本回合 😢`;
+          statusTextEl.style.color = 'var(--lose)';
+        }
+      }
+
+      statusTextEl.textContent = resultMsg;
+      myScoreEl.textContent = state.myScore;
+      oppScoreEl.textContent = state.oppScore;
+
+      // 2.6 秒後將牌移入桌面棄牌區，進入下一回合或結束遊戲
+      setTimeout(() => {
+        state.myUsed.push(myCard);
+        state.oppUsed.push(oppCard);
+
+        // 檢查五戰三勝條件 或 10 張牌全出完
+        if (state.myScore >= 3 || state.oppScore >= 3 || state.myUsed.length >= 10) {
+          endGame();
+        } else {
+          state.round++;
+          state.mySelectedCard = null;
+          state.oppReady = false;
+          state.oppRevealedCard = null;
+          state.resolving = false;
+          statusTextEl.style.color = '#e2e8f0';
+          statusTextEl.textContent = `第 ${state.round} 回合：請選擇下一張牌！`;
+          renderAll();
+        }
+      }, 2600);
+    }
+
+    // 結束整場比賽
+    function endGame() {
+      state.gameOver = true;
+      renderAll();
+
+      if (state.myScore > state.oppScore) {
+        statusTextEl.style.color = 'var(--win)';
+        statusTextEl.textContent = `🏆 恭喜獲勝！最終比數 ${state.myScore} : ${state.oppScore}`;
+      } else if (state.myScore < state.oppScore) {
+        statusTextEl.style.color = 'var(--lose)';
+        statusTextEl.textContent = `💀 惜敗！最終比數 ${state.myScore} : ${state.oppScore}`;
+      } else {
+        statusTextEl.style.color = 'var(--draw)';
+        statusTextEl.textContent = `🤝 10 張牌打完平分秋色！最終比數 ${state.myScore} : ${state.oppScore}`;
+      }
+
+      rematchBtn.style.display = 'inline-block';
+    }
+
+    rematchBtn.addEventListener('click', () => {
+      state.myRematch = true;
+      rematchBtn.disabled = true;
+      rematchBtn.textContent = '等待對手確認...';
+      conn.send({ type: 'REMATCH' });
+      if (state.oppRematch) {
+        resetGame();
+      }
+    });
+
+    // 畫面渲染函數
+    function renderAll() {
+      myScoreEl.textContent = state.myScore;
+      oppScoreEl.textContent = state.oppScore;
+      roundLabelEl.textContent = state.gameOver ? '比賽結束' : `第 ${state.round} 回合 (先搶 3 勝)`;
+      oppHandCountEl.textContent = `剩餘手牌：${10 - state.oppUsed.length} 張`;
+
+      updateArenaUI();
+      renderDiscards();
+      renderHand();
+    }
+
+    function updateArenaUI() {
+      if (state.resolving || state.gameOver) return;
+
+      if (state.mySelectedCard !== null) {
+        mySlotEl.className = 'big-card card-back';
+        mySlotEl.textContent = '已蓋牌';
+      } else {
+        mySlotEl.className = 'big-card card-empty';
+        mySlotEl.textContent = '未選牌';
+      }
+
+      if (state.oppReady) {
+        oppSlotEl.className = 'big-card card-back';
+        oppSlotEl.textContent = '已蓋牌';
+        if (state.mySelectedCard === null) {
+          statusTextEl.textContent = '對手已蓋牌！輪到你出牌了';
+        }
+      } else {
+        oppSlotEl.className = 'big-card card-empty';
+        oppSlotEl.textContent = '思考中';
+        if (state.mySelectedCard !== null) {
+          statusTextEl.textContent = '你已蓋牌，等待對手出牌...';
+        }
+      }
+    }
+
+    function renderDiscards() {
+      // 渲染我方棄牌區（由小到大排序方便看牌）
+      if (state.myUsed.length === 0) {
+        myDiscardEl.innerHTML = '<span class="empty-hint">尚未出牌</span>';
+      } else {
+        const sortedMy = [...state.myUsed].sort((a, b) => a - b);
+        myDiscardEl.innerHTML = sortedMy.map(n => `<div class="mini-card">${n}</div>`).join('');
+      }
+
+      // 渲染對手棄牌區
+      if (state.oppUsed.length === 0) {
+        oppDiscardEl.innerHTML = '<span class="empty-hint">尚未出牌</span>';
+      } else {
+        const sortedOpp = [...state.oppUsed].sort((a, b) => a - b);
+        oppDiscardEl.innerHTML = sortedOpp.map(n => `<div class="mini-card">${n}</div>`).join('');
+      }
+    }
+
+    function renderHand() {
+      myHandEl.innerHTML = '';
+      for (let i = 1; i <= 10; i++) {
+        const btn = document.createElement('button');
+        btn.className = 'hand-card';
+        btn.textContent = i;
+
+        const isUsed = state.myUsed.includes(i);
+        const isSelected = state.mySelectedCard === i;
+
+        if (isUsed) {
+          btn.disabled = true;
+        } else if (isSelected) {
+          btn.classList.add('selected');
+          btn.disabled = true;
+        } else if (state.mySelectedCard !== null || state.gameOver) {
+          btn.disabled = true;
+        }
+
+        btn.addEventListener('click', () => selectCard(i));
+        myHandEl.appendChild(btn);
+      }
+    }
+
+    // 啟動
+    initPeer();
+  </script>
+</body>
+</html>
