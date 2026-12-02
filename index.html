@@ -30,7 +30,19 @@
     }
     .container { width: 100%; max-width: 740px; display: flex; flex-direction: column; gap: 12px; }
     
-    /* 頂部標題與規則 */
+    /* 內建瀏覽器警告橫幅 */
+    #webview-warning {
+      display: none;
+      background: #7f1d1d;
+      border: 1px solid #ef4444;
+      color: #fecaca;
+      padding: 12px 16px;
+      border-radius: 10px;
+      font-size: 0.9rem;
+      line-height: 1.5;
+      text-align: center;
+    }
+
     header {
       background: var(--panel);
       padding: 12px 16px;
@@ -128,7 +140,6 @@
       justify-content: space-between;
     }
 
-    /* 已攤開的棄牌區 */
     .discard-row {
       display: flex;
       flex-wrap: wrap;
@@ -151,7 +162,6 @@
     }
     .empty-hint { font-size: 0.8rem; color: #64748b; }
 
-    /* 中央決鬥區 */
     .arena {
       background: linear-gradient(145deg, #1e293b, #0f172a);
       border: 1px solid #334155;
@@ -208,7 +218,6 @@
       line-height: 1.4;
     }
 
-    /* 喊牌與猜牌控制面板 */
     .action-panel {
       display: none;
       flex-direction: column;
@@ -250,7 +259,6 @@
       cursor: not-allowed;
     }
 
-    /* 我方手牌區 */
     .hand-grid {
       display: grid;
       grid-template-columns: repeat(5, 1fr);
@@ -293,6 +301,11 @@
 </head>
 <body>
   <div class="container">
+    <div id="webview-warning">
+      ⚠️ 偵測到你正在使用 App 內建瀏覽器（如 LINE / IG），可能會阻擋連線！<br>
+      請點擊右上角「⋮」或分享按鈕，選擇<strong>「使用預設瀏覽器（Safari / Chrome）開啟」</strong>。
+    </div>
+
     <header>
       <h1>🃏 1-10 心理戰（喊牌擴充版）</h1>
       <span class="rule-badge">先搶 4 分勝 ｜ 猜對 +2 / 猜錯對手 +1 ｜ 差值 ≤2 小贏</span>
@@ -301,7 +314,7 @@
     <!-- 連線大廳 -->
     <div id="lobby">
       <div class="lobby-box">
-        <p style="margin-bottom: 8px; color: #cbd5e1;">方法 A：複製邀請網址傳給朋友（建議用手機或另一台裝置開啟）</p>
+        <p style="margin-bottom: 8px; color: #cbd5e1;">方法 A：複製邀請網址傳給朋友（請用 Chrome / Safari 開啟）</p>
         <div id="room-info" style="font-size: 0.9rem; color: var(--accent); margin-bottom: 10px;">正在連接伺服器...</div>
         <button id="copy-link-btn" class="btn" disabled>複製邀請網址</button>
       </div>
@@ -363,7 +376,6 @@
             <button id="btn-choose-guess" class="btn btn-gold">🎯 我要猜牌 (+2/-1)</button>
             <button id="btn-choose-pass" class="btn btn-secondary">⏭️ Pass (跳過)</button>
           </div>
-          <!-- 選擇猜測數字 -->
           <div class="guess-grid" id="guess-grid"></div>
           <button id="btn-cancel-guess" class="btn btn-secondary" style="display:none; font-size:0.8rem; padding:6px 12px;">返回重選</button>
         </div>
@@ -392,10 +404,16 @@
   </div>
 
   <script>
+    // 偵測 LINE / FB / IG 內建瀏覽器
+    if (/Line|FBAN|FBAV|Instagram/i.test(navigator.userAgent)) {
+      document.getElementById('webview-warning').style.display = 'block';
+    }
+
     let peer = null;
     let conn = null;
     let myId = '';
     let isHost = false;
+    let connectTimeout = null;
 
     let state = {
       round: 1,
@@ -403,17 +421,16 @@
       oppScore: 0,
       myUsed: [],
       oppUsed: [],
-      iAmStarter: false,     // 本回合是否由我先喊牌
-      phase: 'SELECT',       // SELECT | CALL_FIRST | CALL_SECOND | REVEALING | GAME_OVER
+      iAmStarter: false,
+      phase: 'SELECT',
       mySelectedCard: null,
       oppReady: false,
       oppRevealedCard: null,
-      guessInfo: null,       // { guesser: 'me'|'opp', guessedNum: number }
+      guessInfo: null,
       myRematch: false,
       oppRematch: false
     };
 
-    // DOM 參照
     const lobbyEl = document.getElementById('lobby');
     const gameBoardEl = document.getElementById('game-board');
     const roomInfoEl = document.getElementById('room-info');
@@ -443,7 +460,6 @@
     const btnCancelGuess = document.getElementById('btn-cancel-guess');
     const rematchBtn = document.getElementById('rematch-btn');
 
-    // 初始化 PeerJS（加入 Google 免費 STUN 伺服器提升跨網路穿透速度）
     function initPeer() {
       const shortId = 'pk-' + Math.random().toString(36).substring(2, 7);
       peer = new Peer(shortId, {
@@ -451,7 +467,22 @@
         config: {
           iceServers: [
             { urls: 'stun:stun.l.google.com:19302' },
-            { urls: 'stun:stun1.l.google.com:19302' }
+            { urls: 'stun:stun1.l.google.com:19302' },
+            {
+              urls: 'turn:openrelay.metered.ca:80',
+              username: 'openrelayproject',
+              credential: 'openrelayproject'
+            },
+            {
+              urls: 'turn:openrelay.metered.ca:443',
+              username: 'openrelayproject',
+              credential: 'openrelayproject'
+            },
+            {
+              urls: 'turn:openrelay.metered.ca:443?transport=tcp',
+              username: 'openrelayproject',
+              credential: 'openrelayproject'
+            }
           ]
         }
       });
@@ -469,9 +500,8 @@
         }
       });
 
-      // 有人連入（我是房主）
       peer.on('connection', (connection) => {
-        if (conn) {
+        if (conn && conn.open) {
           connection.close();
           return;
         }
@@ -482,7 +512,7 @@
       });
 
       peer.on('error', (err) => {
-        lobbyStatusEl.textContent = `連線提示 (${err.type})：請確認房間 ID 是否正確或重新整理。`;
+        lobbyStatusEl.textContent = `連線提示 (${err.type})：請重新整理網頁再試。`;
       });
     }
 
@@ -490,16 +520,30 @@
       if (!targetId) return;
       isHost = false;
       lobbyStatusEl.textContent = `正在尋找房間 ${targetId} 並建立 P2P 通道...`;
+      
+      // 若舊連線卡住先關閉
+      if (conn) {
+        try { conn.close(); } catch(e) {}
+      }
+      
       conn = peer.connect(targetId, { reliable: true });
       setupConnectionEvents();
+
+      // 12 秒超時提醒
+      clearTimeout(connectTimeout);
+      connectTimeout = setTimeout(() => {
+        if (!conn || !conn.open) {
+          lobbyStatusEl.innerHTML = '連線超時！請確認：<br>1. 房主網頁仍保持開啟（未鎖屏）<br>2. 雙方都使用 Chrome 或 Safari 開啟';
+        }
+      }, 12000);
     }
 
     function setupConnectionEvents() {
       conn.on('open', () => {
+        clearTimeout(connectTimeout);
         lobbyEl.style.display = 'none';
         gameBoardEl.style.display = 'flex';
         if (isHost) {
-          // 房主隨機抽籤決定第一回合先手（50% 機率）
           const hostStarts = Math.random() < 0.5;
           conn.send({ type: 'INIT_GAME', starterIsHost: hostStarts });
           startNewGame(hostStarts);
@@ -509,7 +553,6 @@
       conn.on('data', (data) => {
         switch (data.type) {
           case 'INIT_GAME':
-            // 客人收到房主的先手抽籤結果
             startNewGame(!data.starterIsHost);
             break;
 
@@ -521,18 +564,15 @@
 
           case 'PASS':
             if (state.phase === 'CALL_FIRST') {
-              // 先手 Pass，換後手決定
               state.phase = 'CALL_SECOND';
               statusTextEl.textContent = '對手選擇 Pass！輪到你決定要不要猜牌';
               renderAll();
             } else if (state.phase === 'CALL_SECOND') {
-              // 雙方都 Pass，進入比大小翻牌
               triggerReveal(null);
             }
             break;
 
           case 'GUESS':
-            // 對手決定猜牌並送出了數字
             triggerReveal({ guesser: 'opp', guessedNum: data.num });
             break;
 
@@ -574,7 +614,6 @@
       connectToPeer(joinIdInput.value.trim());
     });
 
-    // 開始新的一場 7 戰 4 勝
     function startNewGame(iStartFirst) {
       state = {
         round: 1,
@@ -599,7 +638,6 @@
       renderAll();
     }
 
-    // 玩家點擊手牌
     function selectCard(num) {
       if (state.phase !== 'SELECT' || state.mySelectedCard !== null) return;
       if (state.myUsed.includes(num)) return;
@@ -610,7 +648,6 @@
       renderAll();
     }
 
-    // 檢查雙方是否都已蓋牌 -> 進入喊牌階段
     function checkBothCardsSelected() {
       if (state.mySelectedCard !== null && state.oppReady && state.phase === 'SELECT') {
         state.phase = 'CALL_FIRST';
@@ -622,14 +659,12 @@
       }
     }
 
-    // 判斷目前是不是輪到「我」做喊牌決定
     function isMyTurnToCall() {
       if (state.phase === 'CALL_FIRST' && state.iAmStarter) return true;
       if (state.phase === 'CALL_SECOND' && !state.iAmStarter) return true;
       return false;
     }
 
-    // 點擊「我要猜牌」-> 展開數字選單
     btnChooseGuess.addEventListener('click', () => {
       if (!isMyTurnToCall()) return;
       choiceBtnsEl.style.display = 'none';
@@ -639,7 +674,6 @@
       renderGuessGrid();
     });
 
-    // 取消猜牌返回二選一
     btnCancelGuess.addEventListener('click', () => {
       choiceBtnsEl.style.display = 'flex';
       guessGridEl.style.display = 'none';
@@ -647,7 +681,6 @@
       actionPromptEl.textContent = '輪到你決定：要猜對手的牌，還是 Pass？';
     });
 
-    // 點擊「Pass」
     btnChoosePass.addEventListener('click', () => {
       if (!isMyTurnToCall()) return;
       conn.send({ type: 'PASS' });
@@ -657,19 +690,16 @@
         statusTextEl.textContent = '你選擇了 Pass！換對手決定要不要猜牌...';
         renderAll();
       } else if (state.phase === 'CALL_SECOND') {
-        // 我是後手也 Pass，雙方都 Pass -> 進入比大小翻牌
         triggerReveal(null);
       }
     });
 
-    // 送出猜測數字
     function submitGuess(num) {
       if (!isMyTurnToCall()) return;
       conn.send({ type: 'GUESS', num: num });
       triggerReveal({ guesser: 'me', guessedNum: num });
     }
 
-    // 進入翻牌交換階段（確保雙方都確定不再喊牌後才傳送真實手牌）
     function triggerReveal(guessInfo) {
       state.phase = 'REVEALING';
       state.guessInfo = guessInfo;
@@ -684,18 +714,16 @@
       }
     }
 
-    // 結算本回合（猜牌結算 或 比大小結算）
     function resolveRound(myCard, oppCard, guessInfo) {
       mySlotEl.className = 'big-card card-front';
       mySlotEl.textContent = myCard;
       oppSlotEl.className = 'big-card card-front';
       oppSlotEl.textContent = oppCard;
 
-      let roundWinner = 'draw'; // 'me' | 'opp' | 'draw'
+      let roundWinner = 'draw';
       let msg = '';
 
       if (guessInfo !== null) {
-        // 有人選擇了猜牌！不比大小，直接看猜中與否
         if (guessInfo.guesser === 'me') {
           if (guessInfo.guessedNum === oppCard) {
             state.myScore += 2;
@@ -709,7 +737,6 @@
             statusTextEl.style.color = 'var(--lose)';
           }
         } else {
-          // 對手猜我的牌
           if (guessInfo.guessedNum === myCard) {
             state.oppScore += 2;
             roundWinner = 'opp';
@@ -723,7 +750,6 @@
           }
         }
       } else {
-        // 雙方都 Pass -> 進行原本的比大小規則
         const diff = Math.abs(myCard - oppCard);
         if (diff === 0) {
           roundWinner = 'draw';
@@ -760,16 +786,13 @@
       myScoreEl.textContent = state.myScore;
       oppScoreEl.textContent = state.oppScore;
 
-      // 決定下一回合先手（獲勝者當先手；平手則維持原先手）
       if (roundWinner === 'me') state.iAmStarter = true;
       else if (roundWinner === 'opp') state.iAmStarter = false;
 
-      // 3.2 秒後進棄牌區並進入下一回合
       setTimeout(() => {
         state.myUsed.push(myCard);
         state.oppUsed.push(oppCard);
 
-        // 7戰4勝：任一方達到 4 分 或 10 張牌全打完
         if (state.myScore >= 4 || state.oppScore >= 4 || state.myUsed.length >= 10) {
           endGame();
         } else {
@@ -816,7 +839,6 @@
       }
     });
 
-    // 渲染所有介面
     function renderAll() {
       myScoreEl.textContent = state.myScore;
       oppScoreEl.textContent = state.oppScore;
@@ -874,7 +896,6 @@
         const btn = document.createElement('button');
         btn.className = 'guess-num-btn';
         btn.textContent = i;
-        // 如果對手已經出過這張牌，則禁用（防呆）
         if (state.oppUsed.includes(i)) {
           btn.disabled = true;
         }
